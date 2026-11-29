@@ -8,6 +8,9 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -20,6 +23,7 @@ data class GitHubUpdate(val version: String, val notes: String, val url: String,
 object GitHubUpdates {
  private const val repo="Meminzazo/FinanzasPersonales"
  private const val maxApk=120L*1024*1024
+ private val downloadMutex=Mutex()
  private val versionPattern=Regex("^v?(\\d+)\\.(\\d+)(?:\\.(\\d+))?$")
 
  fun newer(remote:String,current:String):Boolean {
@@ -57,7 +61,7 @@ object GitHubUpdates {
   } finally {connection.disconnect()}
  }
 
- suspend fun download(context:Context,update:GitHubUpdate):Uri=withContext(Dispatchers.IO) {
+ suspend fun download(context:Context,update:GitHubUpdate):Uri=downloadMutex.withLock {withContext(Dispatchers.IO) {
   val directory=File(context.cacheDir,"updates").apply {mkdirs()}
   val file=File(directory,"finanzas-update.apk")
   val partial=File(directory,"finanzas-update-download.apk")
@@ -72,7 +76,7 @@ object GitHubUpdates {
    val hash=MessageDigest.getInstance("SHA-256");var total=0L
    connection.inputStream.use {input->partial.outputStream().use {output->
     val buffer=ByteArray(64*1024)
-    while(true) {val n=input.read(buffer);if(n<0)break;total+=n;require(total<=maxApk) {"El APK excede el tamaño permitido."};hash.update(buffer,0,n);output.write(buffer,0,n)}
+    while(true) {ensureActive();val n=input.read(buffer);if(n<0)break;total+=n;require(total<=maxApk) {"El APK excede el tamaño permitido."};hash.update(buffer,0,n);output.write(buffer,0,n)}
    }}
    require(total==update.size) {"La descarga está incompleta."}
    update.digest?.let {expected->require(hash.digest().joinToString("") {"%02x".format(it.toInt() and 0xff)}.equals(expected,true)) {"El APK no coincide con la huella publicada."}}
@@ -89,7 +93,7 @@ object GitHubUpdates {
    require(partial.renameTo(file)) {"No se pudo preparar el APK descargado."}
    FileProvider.getUriForFile(context,"${context.packageName}.fileprovider",file)
   } catch(e:Exception) {partial.delete();throw e} finally {connection.disconnect()}
- }
+ }}
 
  fun install(context:Context,uri:Uri):Boolean {
   if(Build.VERSION.SDK_INT>=26 && !context.packageManager.canRequestPackageInstalls()) {

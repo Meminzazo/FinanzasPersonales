@@ -13,6 +13,39 @@ import com.finanzaspersonales.data.update.GitHubUpdate
 import com.finanzaspersonales.data.update.GitHubUpdates
 import kotlinx.coroutines.launch
 
+@Composable internal fun AutomaticUpdateCheck(canShow:Boolean) {
+ val context=LocalContext.current
+ val scope=rememberCoroutineScope()
+ var update by remember {mutableStateOf<GitHubUpdate?>(null)}
+ var downloaded by remember {mutableStateOf<Uri?>(null)}
+ var working by remember {mutableStateOf(false)}
+ var message by remember {mutableStateOf("")}
+ var downloadJob by remember {mutableStateOf<kotlinx.coroutines.Job?>(null)}
+ val dismiss={downloadJob?.cancel();downloadJob=null;working=false;downloaded=null;update=null}
+ LaunchedEffect(Unit) {runCatching {GitHubUpdates.check(context)}.onSuccess {update=it}}
+ val available=update?.takeIf {canShow} ?: return
+ AlertDialog(
+  onDismissRequest=dismiss,
+  title={Text("Actualización disponible")},
+  text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+   Text("Nueva versión ${available.version}",style=MaterialTheme.typography.titleMedium)
+   if(available.notes.isNotBlank()) Text(available.notes,Modifier.heightIn(max=180.dp).verticalScroll(rememberScrollState()),style=MaterialTheme.typography.bodySmall)
+   if(working) LinearProgressIndicator(Modifier.fillMaxWidth())
+   if(message.isNotBlank()) Text(message,style=MaterialTheme.typography.bodySmall)
+  }},
+  confirmButton={Button(onClick={downloadJob=scope.launch {
+   working=true;message=if(downloaded==null) "Descargando APK…" else "Abriendo instalador…"
+   try {
+    val uri=downloaded ?: GitHubUpdates.download(context,available).also {downloaded=it}
+    if(GitHubUpdates.install(context,uri)) update=null else message="Permite instalar desde esta app en Ajustes y vuelve para pulsar Actualizar."
+   } catch(e:kotlinx.coroutines.CancellationException) {throw e}
+   catch(e:Exception) {message=e.message ?: "No se pudo instalar la actualización."}
+   finally {working=false;downloadJob=null}
+  }},enabled=!working) {Text(if(downloaded==null) "Actualizar ahora" else "Actualizar")}},
+  dismissButton={TextButton(onClick=dismiss) {Text(if(working) "Cancelar" else "Ahora no")}}
+ )
+}
+
 @Composable internal fun GitHubUpdatesSection() {
  val context=LocalContext.current
  val scope=rememberCoroutineScope()

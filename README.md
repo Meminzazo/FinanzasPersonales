@@ -128,3 +128,12 @@ Inicio muestra primero ingresos, gastos y diferencia del mes seleccionado; debaj
 En un gasto ordinario cargado a tarjeta, **Registrar pago de esta compra** permite abonos parciales o liquidarlo. Se muestran los abonos asignados y el importe pendiente de esa compra. El pago reduce el saldo actual y la deuda de la tarjeta, sin duplicar el gasto mensual. Los pagos generales anteriores quedan sin asignar; puedes editarlos desde Tarjetas para asociarlos a una compra. Los pagos MSI siguen su propio plan.
 
 La base Room usa esquema 7 y migra desde los esquemas anteriores. El respaldo nuevo usa formato 7 y sigue importando los formatos 1 a 6. Para publicar esta versión en GitHub, usa tag `v1.2`, APK con `versionCode` 3 y la misma clave de firma que la app ya instalada.
+
+
+## Respaldos automáticos en Google Drive (v1.3)
+
+En **Más → Respaldos**, elige una carpeta mediante el selector de Android; puedes crearla o seleccionarla dentro de Google Drive cuando este aparezca como proveedor. La app conserva el permiso de acceso y permite respaldar manualmente, al abrir, diariamente o semanalmente. Android ejecuta las tareas periódicas en horarios aproximados y con conexión; entregar el archivo al proveedor no garantiza que Drive haya terminado de sincronizarlo.
+
+La contraseña se cifra con Android Keystore y permanece únicamente en el dispositivo para permitir las ejecuciones automáticas. En otro dispositivo necesitarás introducir la contraseña original para restaurar las copias. La retención opcional conserva entre 1 y 100 respaldos y solo elimina archivos antiguos creados por esta app. Esta integración usa el proveedor de documentos del sistema: no requiere Firebase, OAuth propio ni acceso directo a la API de Drive.
+
+Para publicar esta versión en GitHub, usa tag `v1.3`, APK con `versionCode` 4 y la misma clave de firma que la app ya instalada.

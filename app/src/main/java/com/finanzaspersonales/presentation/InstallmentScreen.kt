@@ -51,7 +51,7 @@ import java.time.LocalDate
   require(account.isNotBlank() && category.isNotBlank()) {"Registra una tarjeta y elige una categoría."}
   require(LocalDate.parse(purchase)<=LocalDate.now()) {"La fecha debe ser de hoy o anterior."}
   val cents=Rules.cents(total)
-  val outside=if(previous==0) 0L else if(previousMoney.isBlank()) cents/n*previous else Rules.cents(previousMoney)
+  val outside=if(previous==0) 0L else if(previousMoney.isBlank()) if(previous==n) cents else cents/n*previous else Rules.cents(previousMoney)
   val amounts=InstallmentAmounts.allocate(cents,n,previous,outside,recorded.map {it.cents})
   return InstallmentPlan(existing?.id ?: newId(),name.trim(),account,cents,n,previous,LocalDate.parse(first),LocalDate.parse(purchase),category,historical,historical && included,if(historical) LocalDate.parse(purchase) else existing?.registeredOn ?: LocalDate.now(),amounts)
  }

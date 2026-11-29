@@ -118,6 +118,18 @@ class RulesTest {
   assertEquals(10000L,withdrawn.total(Kind.INCOME,YearMonth.from(d)))
   assertTrue(runCatching {Rules.validate(withdrawn.copy(savings=withdrawn.savings+Saving(goalId="",cents=-2501,date=d)))}.isFailure)
  }
+ @Test fun rejectsSavingsThatWereNegativeAtAnyEarlierDate() {
+  val today=LocalDate.now()
+  val l=Ledger(savings=listOf(Saving(goalId="",cents=-500,date=today),Saving(goalId="",cents=1000,date=today.plusDays(1))))
+  assertTrue(runCatching {Rules.validate(l)}.isFailure)
+  Rules.validate(l.copy(savings=l.savings.map {it.copy(date=today)}))
+ }
+ @Test fun rejectsFuturePaymentsAndUnsupportedDates() {
+  val today=LocalDate.now();val category=Category("e","Compras",Kind.EXPENSE);val account=CreditAccount("a","Deuda",CreditType.DEBT,1000,today)
+  val base=Ledger(categories=listOf(category),accounts=listOf(account))
+  assertTrue(runCatching {Rules.validate(base.copy(payments=listOf(DebtPayment(accountId="a",cents=100,date=today.plusDays(1)))))}.isFailure)
+  assertTrue(runCatching {Rules.validate(base.copy(schedules=listOf(Schedule(title="Pago",cents=100,categoryId="e",due=LocalDate.MAX,frequency=Frequency.MONTHLY))))}.isFailure)
+ }
  @Test fun savingsDoNotBecomeExpensesOrIncome() {
   val c=Category("c","Comida",Kind.EXPENSE);val g=Goal("g","Meta",10000)
   val l=Ledger(categories=listOf(c),movements=listOf(Movement(cents=100,categoryId="c",date=LocalDate.parse("2026-10-01"))),goals=listOf(g),savings=listOf(Saving(goalId="g",cents=300,date=LocalDate.now())))

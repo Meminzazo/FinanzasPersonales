@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -27,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.finanzaspersonales.domain.model.*
+import com.finanzaspersonales.domain.repository.AutomaticBackupMode
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -48,7 +51,7 @@ private fun frequency(f:Frequency)=when(f){Frequency.WEEKLY->"Semanal";Frequency
  val scheme=if(dark) darkColorScheme(primary=Color(0xFF9DD5E8),onPrimary=Ink,primaryContainer=Color(0xFF284D5C),onPrimaryContainer=Color(0xFFD6EEF5),surfaceContainer=Color(0xFF182A34),secondaryContainer=Color(0xFF285367),onSecondaryContainer=Color(0xFFD7EDF5),surfaceContainerHigh=Color(0xFF203640),surfaceContainerHighest=Color(0xFF263F49),secondary=Color(0xFF80D6BA),background=Color(0xFF101D25),surface=Color(0xFF182A34)) else lightColorScheme(primary=Ink,onPrimary=Color.White,primaryContainer=Color(0xFFD6E9F1),onPrimaryContainer=Ink,surfaceContainer=Color(0xFFE9F0F5),secondaryContainer=Color(0xFFD6E9F1),onSecondaryContainer=Ink,surfaceContainerHigh=Color(0xFFE5EDF3),surfaceContainerHighest=Color(0xFFDCE7EE),secondary=Income,background=Color(0xFFF3F6FA),surface=Color.White)
  MaterialTheme(colorScheme=scheme,typography=Typography(bodyLarge=androidx.compose.ui.text.TextStyle(fontFamily=FontFamily.SansSerif,fontSize=16.sp))) {
   val l by vm.ledger.collectAsStateWithLifecycle();val busy by vm.busy.collectAsStateWithLifecycle();val ready by vm.ready.collectAsStateWithLifecycle()
-  val last by vm.lastBackup.collectAsStateWithLifecycle()
+  val backup by vm.backupState.collectAsStateWithLifecycle()
   var moreSection by rememberSaveable { mutableStateOf("Resumen") }
   var accountFilter by rememberSaveable { mutableStateOf("") }
   var initialCreditType by remember {mutableStateOf(CreditType.CARD)}
@@ -61,6 +64,9 @@ private fun frequency(f:Frequency)=when(f){Frequency.WEEKLY->"Semanal";Frequency
   var deleteMsi by remember {mutableStateOf<InstallmentPlan?>(null)}
   var deletePayment by remember { mutableStateOf<DebtPayment?>(null) }
   var tab by rememberSaveable { mutableIntStateOf(0) }
+  var monthDetails by rememberSaveable {mutableStateOf(false)}
+  var pendingDetails by rememberSaveable {mutableStateOf(false)}
+  var movementDetails by rememberSaveable {mutableStateOf(false)}
   var monthString by rememberSaveable { mutableStateOf(YearMonth.now().toString()) };val month=YearMonth.parse(monthString)
   var dialog by remember { mutableStateOf<String?>(null) }
   var initialKind by remember { mutableStateOf(Kind.EXPENSE) }
@@ -69,12 +75,13 @@ private fun frequency(f:Frequency)=when(f){Frequency.WEEKLY->"Semanal";Frequency
   val editEntry:(Movement)->Unit={m->val p=l.plans.firstOrNull {m.occurrence=="MSI:${it.id}" || m.id==it.movementId};if(p!=null) {msiPlan=p;dialog="msiEdit"} else {movement=l.movements.firstOrNull {it.id==m.id} ?: m;dialog="movement"}}
   val payEntry:(Movement)->Unit={m->val actual=l.movements.first {it.id==m.id};creditAccount=l.accounts.first {it.id==actual.accountId};debtPayment=null;payingMovement=actual;dialog="chargePayment"}
   val deleteEntry:(Movement)->Unit={m->val p=l.plans.firstOrNull {m.occurrence=="MSI:${it.id}" || m.id==it.movementId};if(p!=null) deleteMsi=p else deleteMovement=m}
-  val snackbar=remember { SnackbarHostState() }
+  val snackbar=remember { SnackbarHostState() };val context=LocalContext.current
   LaunchedEffect(vm) { vm.message.collect { snackbar.showSnackbar(it) } }
-  var password by remember { mutableStateOf("") };var backupMode by remember { mutableStateOf("") };var restoreUri by remember { mutableStateOf<Uri?>(null) }
+  var password by remember { mutableStateOf("") };var backupMode by remember { mutableStateOf("") };var restoreUri by remember { mutableStateOf<Uri?>(null) };var retention by remember(backup.retention) {mutableStateOf(backup.retention.toString())}
   val create=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> val p=password.toCharArray();password="";if(uri!=null) vm.export(uri,p) else p.fill('\u0000') }
   val open=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if(uri!=null) restoreUri=uri else password="" }
   val safety=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> if(uri!=null) vm.safety(uri) }
+  val folder=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {uri->val p=password.toCharArray();password="";if(uri!=null) vm.configureBackupFolder(uri,androidx.documentfile.provider.DocumentFile.fromTreeUri(context,uri)?.name ?: "Carpeta seleccionada",p) else p.fill('\u0000')}
   val titles=listOf("Inicio","Movimientos","Programados","Ahorros","Más")
   val icons=listOf(Icons.Default.Home,Icons.AutoMirrored.Filled.List,Icons.Default.Event,Icons.Default.Savings,Icons.Default.MoreHoriz)
   Scaffold(containerColor=MaterialTheme.colorScheme.background,snackbarHost={SnackbarHost(snackbar)},bottomBar={
@@ -90,52 +97,33 @@ private fun frequency(f:Frequency)=when(f){Frequency.WEEKLY->"Semanal";Frequency
     if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     if(!ready) { Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Text("Preparando tus finanzas…") } }
     else when(tab) {
-     0 -> LazyColumn(contentPadding=PaddingValues(20.dp,6.dp,20.dp,100.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+     0 -> LazyColumn(contentPadding=PaddingValues(20.dp,6.dp,20.dp,100.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
       item { MonthPicker(month,{monthString=month.minusMonths(1).toString()},{monthString=month.plusMonths(1).toString()}) }
+      item { HomeBalanceCard(l,{moreSection="Tarjetas";tab=4},{tab=3}) }
       item {
-       Surface(color=MaterialTheme.colorScheme.primary,shape=RoundedCornerShape(24.dp)) {
-        Column(Modifier.fillMaxWidth().padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-         Text("Este mes",style=MaterialTheme.typography.titleMedium)
-         Row(verticalAlignment=Alignment.CenterVertically) {
-          Text("Ingresos",Modifier.weight(1f));Text(money(l.total(Kind.INCOME,month)),fontSize=22.sp,fontWeight=FontWeight.SemiBold)
-         }
-         Row(verticalAlignment=Alignment.CenterVertically) {
-          Text("Gastos",Modifier.weight(1f));Text(money(l.total(Kind.EXPENSE,month)),fontSize=22.sp,fontWeight=FontWeight.SemiBold)
-         }
-         HorizontalDivider(color=MaterialTheme.colorScheme.onPrimary.copy(alpha=.25f))
-         Row(verticalAlignment=Alignment.CenterVertically) {
-          Text("Diferencia del mes",Modifier.weight(1f),fontWeight=FontWeight.Medium)
-          Text(money(l.total(Kind.INCOME,month)-l.total(Kind.EXPENSE,month)),fontSize=24.sp,fontWeight=FontWeight.Bold)
-         }
-         Text("Los gastos con tarjeta siguen su corte; las MSI, el mes de la mensualidad.",style=MaterialTheme.typography.bodySmall)
-        }
+       val income=l.total(Kind.INCOME,month);val expense=l.total(Kind.EXPENSE,month)
+       HomeSection("Resumen del mes",money(income-expense),monthDetails,{monthDetails=!monthDetails}) {
+        Row {Text("Ingresos",Modifier.weight(1f));Text(money(income),fontWeight=FontWeight.SemiBold)}
+        Row {Text("Gastos",Modifier.weight(1f));Text(money(expense),fontWeight=FontWeight.SemiBold)}
+        Text("Los gastos con tarjeta siguen su corte; las MSI, el mes de la mensualidad.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick={initialKind=Kind.INCOME;movement=null;dialog="movement"},contentPadding=PaddingValues(0.dp)) {Icon(Icons.Default.Add,null);Text("Registrar ingreso")}
        }
       }
-      item {
-       Surface(color=MaterialTheme.colorScheme.secondaryContainer,shape=RoundedCornerShape(20.dp)) {
-        Column(Modifier.fillMaxWidth().padding(22.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-         Row(verticalAlignment=Alignment.CenterVertically) { Text("Saldo actual",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium);Icon(Icons.Default.AccountBalanceWallet,null) }
-         Text(money(l.balance()),fontSize=32.sp,fontWeight=FontWeight.Bold,color=if(l.balance()<0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSecondaryContainer)
-         Text("Calculado con tus movimientos hasta hoy; los pagos a tarjetas se restan cuando los registras.",style=MaterialTheme.typography.bodySmall)
-         TextButton(onClick={moreSection="Tarjetas";tab=4},contentPadding=PaddingValues(0.dp)) {Text("Por pagar: ${money(l.totalDebt())}");Icon(Icons.Default.ChevronRight,null)}
-        }
-       }
+      val pendingSchedules=l.schedules.sortedBy {it.due};val pendingPlans=l.plans.filter {l.nextInstallment(it)!=null}
+      item {HomeSection("Pendientes por confirmar","${pendingSchedules.size+pendingPlans.size}",pendingDetails,{pendingDetails=!pendingDetails}) {
+       if(pendingSchedules.isEmpty() && pendingPlans.isEmpty()) Empty("Organiza tus próximos pagos y cobros.","Ir a programados") {tab=2}
+       else TextButton(onClick={tab=2},contentPadding=PaddingValues(0.dp)) {Text("Ver todos en Programados");Icon(Icons.Default.ChevronRight,null)}
+      }}
+      if(pendingDetails) {
+       items(pendingSchedules.take(3),key={"schedule-${it.id}"}) {s->ScheduleCard(s,l,{schedule=s;dialog="confirm"},{schedule=s;dialog="schedule"},{deleteSchedule=s})}
+       items(pendingPlans.take(2),key={"plan-home-${it.id}"}) {p->InstallmentCard(p,l,busy,{plan,n->msiPlan=plan;msiNumber=n;dialog="msiPay"},{deleteMsi=it},{msiPlan=it;dialog="msiEdit"})}
       }
-      item { Surface(shape=RoundedCornerShape(16.dp),color=MaterialTheme.colorScheme.surface) {
-       Row(Modifier.fillMaxWidth().padding(18.dp),verticalAlignment=Alignment.CenterVertically) {
-        Icon(Icons.Default.Savings,null,tint=MaterialTheme.colorScheme.primary)
-        Text("Ahorro acumulado",Modifier.weight(1f).padding(start=12.dp))
-        Text(money(l.savingsBalance()),fontWeight=FontWeight.Bold)
-       }
-      } }
-      item { TextButton(onClick={initialKind=Kind.INCOME;movement=null;dialog="movement"}) { Icon(Icons.Default.Add,null);Text("Registrar ingreso") } }
-      item { Text("Pendientes por confirmar",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold) }
-      if(l.schedules.isEmpty() && l.plans.none {l.nextInstallment(it)!=null}) item { Empty("Organiza tus próximos pagos y cobros.","Ir a programados") { tab=2 } }
-      items(l.schedules.sortedBy { it.due }.take(3),key={"schedule-${it.id}"}) { s -> ScheduleCard(s,l,{schedule=s;dialog="confirm"},{schedule=s;dialog="schedule"},{deleteSchedule=s}) }
-      items(l.plans.filter {l.nextInstallment(it)!=null}.take(2),key={"plan-home-${it.id}"}) {p->InstallmentCard(p,l,busy,{plan,n->msiPlan=plan;msiNumber=n;dialog="msiPay"},{deleteMsi=it},{msiPlan=it;dialog="msiEdit"})}
-      item { Text("Últimos movimientos",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold) }
-      if(l.reportingMovements(month).isEmpty()) item { Empty("Aún no hay movimientos. Registra tu primer gasto.") }
-      items(l.reportingMovements(month).take(5),key={it.id}) { m -> MovementCard(m,l,{editEntry(m)},{deleteEntry(m)},{payEntry(m)}) }
+      val recent=l.reportingMovements(month)
+      item {HomeSection("Últimos movimientos",if(recent.isEmpty()) "Sin movimientos" else "${recent.size} este mes",movementDetails,{movementDetails=!movementDetails}) {
+       if(recent.isEmpty()) Empty("Aún no hay movimientos. Registra tu primer gasto.")
+       else TextButton(onClick={tab=1},contentPadding=PaddingValues(0.dp)) {Text("Ver todos los movimientos");Icon(Icons.Default.ChevronRight,null)}
+      }}
+      if(movementDetails) items(recent.take(5),key={it.id}) {m->MovementCard(m,l,{editEntry(m)},{deleteEntry(m)},{payEntry(m)})}
      }
      1 -> {
       var selectedKind by rememberSaveable { mutableStateOf("Todos") };var selectedCategory by rememberSaveable { mutableStateOf("") }
@@ -185,8 +173,8 @@ private fun frequency(f:Frequency)=when(f){Frequency.WEEKLY->"Semanal";Frequency
       else -> {
 
        LazyColumn(contentPadding=PaddingValues(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-        item { Heading("Resumen y ajustes","Consulta tu mes o administra tus datos.") }
-        item { ChoiceRow(listOf("Resumen","Tarjetas","Deudas","Categorías","Respaldos","Actualizaciones"),moreSection) { moreSection=it } }
+        item { Heading("Más","Administra tus cuentas, datos y preferencias.") }
+        item { MoreMenu(moreSection) {moreSection=it} }
         if(moreSection=="Resumen") {
       item {MonthPicker(month,{monthString=month.minusMonths(1).toString()},{monthString=month.plusMonths(1).toString()})}
       item {OutlinedButton(onClick={moreSection="Actualizaciones"},modifier=Modifier.fillMaxWidth()) {Text("Actualizaciones de la app")}}
@@ -225,12 +213,24 @@ private fun frequency(f:Frequency)=when(f){Frequency.WEEKLY->"Semanal";Frequency
         if(moreSection=="Respaldos") {
       item {Card {Column(Modifier.fillMaxWidth().padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
        Text("Respaldos protegidos",style=MaterialTheme.typography.titleLarge)
-       Text("Guarda una copia manual en tu teléfono o elige Google Drive en el selector de archivos, si está disponible. No hay sincronización automática.")
-       Text("Último archivo guardado: $last",style=MaterialTheme.typography.bodySmall)
-       Button(onClick={backupMode="export";dialog="password"},enabled=!busy,modifier=Modifier.fillMaxWidth()) {Text("Crear respaldo")}
-       OutlinedButton(onClick={backupMode="restore";dialog="password"},enabled=!busy,modifier=Modifier.fillMaxWidth()) {Text("Restaurar respaldo")}
+       Text(if(backup.configured) "Carpeta: ${backup.folderName}" else "Elige o crea la carpeta FinanzasPersonales desde el selector de Android. Ahí puedes seleccionar la cuenta de Google Drive.")
+       Text("Último respaldo aceptado: ${backup.lastBackup}",style=MaterialTheme.typography.bodySmall)
+       backup.lastFile?.let {Text(it,style=MaterialTheme.typography.bodySmall)};backup.error?.takeIf {it.isNotBlank()}?.let {Text(it,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodySmall)}
+       if(!backup.configured) Button(onClick={backupMode="folder";dialog="password"},enabled=!busy,modifier=Modifier.fillMaxWidth()) {Text("Elegir carpeta de respaldos")}
+       else {
+        Button(onClick=vm::backupNow,enabled=!busy,modifier=Modifier.fillMaxWidth()) {Text("Respaldar ahora")}
+        OutlinedButton(onClick={backupMode="folder";dialog="password"},enabled=!busy,modifier=Modifier.fillMaxWidth()) {Text("Cambiar carpeta o contraseña")}
+        Text("Respaldo automático")
+        ChoiceRow(listOf("Apagado","Al abrir","Diario","Semanal"),when(backup.mode){AutomaticBackupMode.OFF->"Apagado";AutomaticBackupMode.ON_APP_OPEN->"Al abrir";AutomaticBackupMode.DAILY->"Diario";AutomaticBackupMode.WEEKLY->"Semanal"}) {vm.backupMode(when(it){"Al abrir"->AutomaticBackupMode.ON_APP_OPEN;"Diario"->AutomaticBackupMode.DAILY;"Semanal"->AutomaticBackupMode.WEEKLY;else->AutomaticBackupMode.OFF})}
+        Text("Android ejecuta los respaldos diarios o semanales en un horario aproximado y con conexión.",style=MaterialTheme.typography.bodySmall)
+        OutlinedTextField(retention,{retention=it.filter(Char::isDigit).take(3)},label={Text("Copias que se conservarán (1 a 100)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true,modifier=Modifier.fillMaxWidth())
+        Button(onClick={retention.toIntOrNull()?.let(vm::retention)},enabled=retention.toIntOrNull()?.let {it in 1..100 && (it!=backup.retention || !backup.retentionEnabled)}==true,modifier=Modifier.fillMaxWidth()) {Text("Aplicar retención")}
+        Text(if(backup.retentionEnabled) "Retención activa: al crear el siguiente respaldo se eliminarán únicamente las copias antiguas creadas por esta app que excedan ese límite." else "La retención está inactiva. Al pulsar Aplicar retención autorizas conservar esa cantidad y eliminar automáticamente las copias anteriores creadas por esta app.",style=MaterialTheme.typography.bodySmall)
+        TextButton(onClick=vm::disconnectBackup,enabled=!busy) {Text("Desconectar carpeta")}
+       }
+       OutlinedButton(onClick={backupMode="restore";dialog="password"},enabled=!busy,modifier=Modifier.fillMaxWidth()) {Text("Restaurar desde un archivo")}
        TextButton(onClick={safety.launch("finanzas-antes-de-restaurar.fpb")},enabled=!busy) {Text("Exportar copia previa a restauración")}
-       Text("Necesitarás la contraseña para recuperar cada copia. No podemos restablecerla. Moneda: MXN.",style=MaterialTheme.typography.bodySmall)
+       Text("Los archivos están cifrados. Conserva la contraseña: será necesaria en otro dispositivo y no podemos restablecerla.",style=MaterialTheme.typography.bodySmall)
       }}}
         }
        }
@@ -238,6 +238,7 @@ private fun frequency(f:Frequency)=when(f){Frequency.WEEKLY->"Semanal";Frequency
     }
    }
   }
+  AutomaticUpdateCheck(dialog==null && deleteMsi==null && deletePayment==null && deleteMovement==null && deleteSchedule==null && restoreUri==null)
   if(dialog=="msi" || dialog=="msiEdit") InstallmentForm(l,creditAccount?.id,{dialog=null},existing=if(dialog=="msiEdit") msiPlan else null,onAddCard={vm.account(it)}) {if(dialog=="msiEdit") vm.updatePlan(it) else vm.createPlan(it);dialog=null}
   if(dialog=="msiPay" && msiPlan!=null) InstallmentPaymentForm(msiPlan!!,msiNumber,l,{dialog=null}) {vm.installment(msiPlan!!,msiNumber,it);dialog=null}
   deleteMsi?.let {p->ConfirmDelete("¿Eliminar esta compra MSI?",if(p.historical) "Se eliminará el plan. Si estaba incluido en la deuda registrada, esa deuda se conservará." else "También se eliminará el gasto asociado a esta compra.",{deleteMsi=null}) {vm.deletePlan(p);deleteMsi=null}}
@@ -256,14 +257,15 @@ private fun frequency(f:Frequency)=when(f){Frequency.WEEKLY->"Semanal";Frequency
   if(dialog=="category") CategoryForm(l,category,{dialog=null}) {vm.category(it);dialog=null}
   if(dialog=="password") {
    var p by remember {mutableStateOf("")};var repeat by remember {mutableStateOf("")}
-   FormDialog(if(backupMode=="export") "Proteger respaldo" else "Abrir respaldo",{dialog=null},enabled=p.length>=8 && (backupMode!="export" || p==repeat),confirm="Continuar",onSave={
+   val creating=backupMode=="export" || backupMode=="folder"
+   FormDialog(if(backupMode=="folder") "Configurar respaldos" else if(backupMode=="export") "Proteger respaldo" else "Abrir respaldo",{dialog=null},enabled=p.length>=8 && (!creating || p==repeat),confirm="Continuar",onSave={
     password=p;dialog=null
-    if(backupMode=="export") create.launch("finanzas-${LocalDate.now()}.fpb") else open.launch(arrayOf("*/*"))
+    when(backupMode){"export"->create.launch("finanzas-${LocalDate.now()}.fpb");"folder"->folder.launch(null);else->open.launch(arrayOf("*/*"))}
    }) {
-    Text("Usa al menos 8 caracteres. Guarda la contraseña: se requiere para restaurar.")
+    Text(if(backupMode=="folder") "Esta contraseña se guardará cifrada con Android Keystore únicamente en este dispositivo para permitir respaldos automáticos." else "Usa al menos 8 caracteres. Guarda la contraseña: se requiere para restaurar.")
     OutlinedTextField(p,{p=it},label={Text("Contraseña")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
     if(repeat.isNotEmpty() && repeat!=p) Text("Las contraseñas no coinciden.",color=MaterialTheme.colorScheme.error)
-    if(backupMode=="export") OutlinedTextField(repeat,{repeat=it},label={Text("Repetir contraseña")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
+    if(creating) OutlinedTextField(repeat,{repeat=it},label={Text("Repetir contraseña")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
    }
   }
   if(restoreUri!=null) AlertDialog(onDismissRequest={restoreUri=null;password=""},title={Text("¿Reemplazar tus datos?")},text={Text("Se reemplazarán todos los datos locales por los del archivo. Primero guardaremos una copia del estado actual, protegida con la contraseña que acabas de introducir.")},confirmButton={TextButton(onClick={val uri=restoreUri!!;restoreUri=null;val p=password.toCharArray();password="";vm.restore(uri,p)}) {Text("Restaurar")}},dismissButton={TextButton(onClick={restoreUri=null;password=""}) {Text("Cancelar")}})
@@ -273,6 +275,23 @@ private fun frequency(f:Frequency)=when(f){Frequency.WEEKLY->"Semanal";Frequency
 }
 
 @Composable internal fun Heading(title:String,subtitle:String) {Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {Text(title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text(subtitle,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}}
+@Composable private fun HomeBalanceCard(l:Ledger,onDebt:()->Unit,onSavings:()->Unit) {
+ Surface(color=MaterialTheme.colorScheme.primary,shape=RoundedCornerShape(24.dp)) {Column(Modifier.fillMaxWidth().padding(22.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+  Row(verticalAlignment=Alignment.CenterVertically) {Text("Saldo actual",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium);Icon(Icons.Default.AccountBalanceWallet,null)}
+  Text(money(l.balance()),fontSize=34.sp,fontWeight=FontWeight.Bold,color=if(l.balance()<0) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.onPrimary)
+  Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+   Surface(onClick=onDebt,modifier=Modifier.weight(1f),shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.onPrimary.copy(alpha=.12f)) {Column(Modifier.padding(12.dp)) {Text("Por pagar",style=MaterialTheme.typography.bodySmall);Text(money(l.totalDebt()),fontWeight=FontWeight.SemiBold)}}
+   Surface(onClick=onSavings,modifier=Modifier.weight(1f),shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.onPrimary.copy(alpha=.12f)) {Column(Modifier.padding(12.dp)) {Text("En ahorro",style=MaterialTheme.typography.bodySmall);Text(money(l.savingsBalance()),fontWeight=FontWeight.SemiBold)}}
+  }
+  Text("Incluye movimientos y pagos registrados hasta hoy.",style=MaterialTheme.typography.bodySmall)
+ }}
+}
+@Composable private fun HomeSection(title:String,summary:String,expanded:Boolean,onToggle:()->Unit,content:@Composable ColumnScope.()->Unit) {
+ Surface(shape=RoundedCornerShape(16.dp),color=MaterialTheme.colorScheme.surface) {Column(Modifier.fillMaxWidth()) {
+  Row(Modifier.fillMaxWidth().clickable(onClick=onToggle).padding(16.dp),verticalAlignment=Alignment.CenterVertically) {Column(Modifier.weight(1f)) {Text(title,fontWeight=FontWeight.SemiBold);Text(summary,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)};Icon(if(expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,if(expanded) "Ocultar $title" else "Mostrar $title")}
+  if(expanded) {HorizontalDivider();Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp),content=content)}
+ }}
+}
 @Composable private fun Empty(text:String,action:String?=null,onClick:()->Unit={}) {Column(Modifier.fillMaxWidth().padding(vertical=16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {Text(text,color=MaterialTheme.colorScheme.onSurfaceVariant);if(action!=null) TextButton(onClick=onClick) {Text(action)}}}
 @Composable private fun MonthPicker(month:YearMonth,previous:()->Unit,next:()->Unit) {Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {IconButton(onClick=previous) {Icon(Icons.Default.ChevronLeft,"Mes anterior")};Text(monthName(month),Modifier.weight(1f),fontWeight=FontWeight.SemiBold);IconButton(onClick=next) {Icon(Icons.Default.ChevronRight,"Mes siguiente")}}}
 @Composable private fun MovementCard(m:Movement,l:Ledger,edit:()->Unit,delete:()->Unit,pay:()->Unit) {
@@ -304,6 +323,17 @@ private fun frequency(f:Frequency)=when(f){Frequency.WEEKLY->"Semanal";Frequency
  }}}
 @Composable private fun ConfirmDelete(title:String,body:String,dismiss:()->Unit,confirm:()->Unit) {AlertDialog(onDismissRequest=dismiss,title={Text(title)},text={Text(body)},confirmButton={TextButton(onClick=confirm) {Text("Eliminar")}},dismissButton={TextButton(onClick=dismiss) {Text("Cancelar")}})}
 @Composable internal fun ChoiceRow(options:List<String>,selected:String,onSelect:(String)->Unit) {Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {options.forEach {FilterChip(selected=it==selected,onClick={onSelect(it)},label={Text(it)})}}}
+@Composable private fun MoreMenu(selected:String,onSelect:(String)->Unit) {
+ val items=listOf(
+  Triple("Resumen",Icons.Default.Assessment,"Tu mes de un vistazo"),Triple("Tarjetas",Icons.Default.CreditCard,"Compras, pagos y MSI"),
+  Triple("Deudas",Icons.AutoMirrored.Filled.ReceiptLong,"Préstamos y otros adeudos"),Triple("Categorías",Icons.Default.Category,"Organiza ingresos y gastos"),
+  Triple("Respaldos",Icons.Default.Backup,"Protege y recupera tus datos"),Triple("Actualizaciones",Icons.Default.SystemUpdate,"Versión y nuevas funciones"))
+ Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {items.forEach {(title,icon,subtitle)->
+  Surface(onClick={onSelect(title)},shape=RoundedCornerShape(14.dp),color=if(selected==title) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
+   Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically) {Icon(icon,null);Column(Modifier.weight(1f).padding(horizontal=14.dp)) {Text(title,fontWeight=FontWeight.SemiBold);Text(subtitle,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)};if(selected==title) Icon(Icons.Default.Check,null) else Icon(Icons.Default.ChevronRight,null)}
+  }
+ }}
+}
 @Composable internal fun Select(label:String,options:List<Pair<String,String>>,selected:String,onSelect:(String)->Unit) {
  var expanded by remember {mutableStateOf(false)}
  Column {Text(label,style=MaterialTheme.typography.labelMedium);Box {OutlinedButton(onClick={expanded=true},modifier=Modifier.fillMaxWidth()) {Text(options.firstOrNull {it.first==selected}?.second ?: "Seleccionar",Modifier.weight(1f));Icon(Icons.Default.ExpandMore,null)};DropdownMenu(expanded,{expanded=false}) {options.forEach {(id,name)->DropdownMenuItem(text={Text(name)},onClick={onSelect(id);expanded=false})}}}}

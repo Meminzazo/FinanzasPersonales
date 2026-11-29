@@ -151,7 +151,8 @@ import java.time.LocalDate
   lateinit var vm:FinanceViewModel
   val store=ViewModelStore()
   InstrumentationRegistry.getInstrumentation().runOnMainSync {
-   vm=FinanceViewModel(repo,ConfirmSchedule(repo),BackupManager(ApplicationProvider.getApplicationContext<Context>(),repo))
+   val context=ApplicationProvider.getApplicationContext<Context>()
+   vm=FinanceViewModel(repo,ConfirmSchedule(repo),BackupManager(context,repo),com.finanzaspersonales.data.backup.BackupScheduler(context))
    store.put("finance",vm)
   }
   try {

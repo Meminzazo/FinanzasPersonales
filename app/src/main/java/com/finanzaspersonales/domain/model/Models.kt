@@ -30,6 +30,9 @@ data class Ledger(val categories: List<Category> = emptyList(), val movements: L
 }
 object Rules {
  const val MAX_CENTS = 999_999_999_99L
+ private val MIN_DATE=LocalDate.of(1900,1,1)
+ private val MAX_DATE=LocalDate.of(2100,12,31)
+ private fun supported(date:LocalDate)=date in MIN_DATE..MAX_DATE
  fun cents(input: String): Long {
   require(input.trim().matches(Regex("[0-9]{1,9}([.,][0-9]{1,2})?"))) { "Escribe un monto válido con hasta 2 decimales." }
   return BigDecimal(input.trim().replace(',', '.')).movePointRight(2).longValueExact().also { require(it in 1..MAX_CENTS) { "El monto debe ser mayor que cero." } }
@@ -49,7 +52,7 @@ object Rules {
   require(l.accounts.all { it.name.isNotBlank() && it.name.length<=80 && it.openingCents in 0..MAX_CENTS && (it.cutoffDay==null || (it.type==CreditType.CARD && it.cutoffDay in 1..31)) }) { "Revisa el nombre y saldo inicial de la tarjeta o deuda." }
   require(l.movements.all { it.accountId==null || (it.accountId in accountIds && l.kind(it)==Kind.EXPENSE) }) { "Solo los gastos pueden asociarse a una tarjeta o deuda existente." }
   require(l.schedules.all { it.accountId==null || (it.accountId in accountIds && l.categories.firstOrNull { c->c.id==it.categoryId }?.kind==Kind.EXPENSE) }) { "Solo los gastos fijos pueden cargarse a una tarjeta o deuda." }
-  require(l.payments.all { it.accountId in accountIds && it.cents in 1..MAX_CENTS }) { "Revisa el monto y destino del pago." }
+  require(l.payments.all { it.accountId in accountIds && it.cents in 1..MAX_CENTS && it.date<=LocalDate.now() }) { "Revisa el monto, la fecha y el destino del pago. Los pagos deben ser de hoy o anteriores." }
   require(l.payments.all {p->p.movementId==null || (p.planId==null && p.installment==null && l.movements.any {m->m.id==p.movementId && m.accountId==p.accountId && m.date<=p.date && l.kind(m)==Kind.EXPENSE && l.plans.none {it.movementId==m.id}}) }) { "El pago debe corresponder a un gasto de esa tarjeta y posterior a la compra." }
   require(l.payments.mapNotNull {it.movementId}.distinct().all {id->l.unpaidCharge(id)>=0}) { "Los abonos asignados superan el importe de la compra." }
   MsiRules.validate(l)
@@ -69,8 +72,9 @@ object Rules {
   require(l.movements.all { it.cents in 1..MAX_CENTS && it.categoryId in cats && it.note.length <= 500 })
   require(l.schedules.all { it.cents in 1..MAX_CENTS && it.categoryId in cats && it.anchorDay in 1..31 && it.title.isNotBlank() && it.title.length <= 80 && (if(it.paymentsTotal==null) it.paymentsRemaining==null else it.paymentsTotal in 1..600 && it.paymentsRemaining?.let {remaining->remaining in 1..it.paymentsTotal}==true && l.categories.first {c->c.id==it.categoryId}.kind==Kind.EXPENSE && (it.accountId==null || l.accounts.any {a->a.id==it.accountId && a.type==CreditType.CARD})) }) { "Revisa el número de cuotas y la forma de pago del préstamo." }
   require(l.goals.all { it.target in 1..MAX_CENTS && it.name.isNotBlank() && it.name.length <= 80 })
+  require(l.accounts.all {supported(it.openedOn)} && l.movements.all {supported(it.date)} && l.schedules.all {supported(it.due) && supported(next(it))} && l.goals.all {it.deadline==null || supported(it.deadline)} && l.savings.all {supported(it.date)} && l.payments.all {supported(it.date)} && l.plans.all {supported(it.firstDue) && supported(it.purchaseDate) && supported(it.registeredOn) && supported(it.due(it.months))}) { "Las fechas deben estar entre 1900 y 2100." }
   require(l.savings.all { (it.goalId.isEmpty() || it.goalId in goals) && it.cents != 0L && it.cents in -MAX_CENTS..MAX_CENTS })
-  require(l.savings.sumOf { it.cents } >= 0) { "El ahorro no puede quedar en negativo." }
+  var saved=0L;l.savings.groupBy {it.date}.toSortedMap().values.forEach {day->saved+=day.sumOf {it.cents};require(saved>=0) {"El ahorro no puede quedar en negativo en ninguna fecha."}}
   val occurrences=l.movements.mapNotNull { it.occurrence }; require(occurrences.distinct().size == occurrences.size)
  }
 }
