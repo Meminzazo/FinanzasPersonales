@@ -2,6 +2,18 @@
 
 Todos los cambios relevantes de la aplicación se documentan en este archivo.
 
+## [1.3.1] - 2026-11-29
+
+### Agregado
+
+- Detección automática de versiones más recientes al abrir la aplicación o volver a ella.
+- Aviso con las notas del último GitHub Release y acceso directo para descargar e instalar su APK.
+
+### Cambiado
+
+- La consulta del último Release evita respuestas almacenadas en caché.
+- Comparación numérica de versiones de tres componentes, como `1.3.1` y `1.3.2`.
+
 ## [1.3] - 2026-11-29
 
 ### Agregado
@@ -12,7 +24,6 @@ Todos los cambios relevantes de la aplicación se documentan en este archivo.
 - Protección local de la contraseña de respaldo mediante Android Keystore.
 - Retención configurable de 1 a 100 copias; solo se eliminan archivos antiguos creados por la aplicación.
 - Estado del último respaldo, nombre del último archivo y reporte de errores en la pantalla de respaldos.
-- Comprobación automática de nuevas versiones publicadas en GitHub al abrir la aplicación.
 
 ### Cambiado
 

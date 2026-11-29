@@ -50,7 +50,7 @@ object GitHubUpdates {
 
  suspend fun check(context:Context):GitHubUpdate?=withContext(Dispatchers.IO) {
   val connection=(URL("https://api.github.com/repos/$repo/releases/latest").openConnection() as HttpURLConnection).apply {
-   connectTimeout=15000;readTimeout=15000;setRequestProperty("Accept","application/vnd.github+json");setRequestProperty("User-Agent","FinanzasPersonales-Android")
+   connectTimeout=15000;readTimeout=15000;useCaches=false;setRequestProperty("Cache-Control","no-cache");setRequestProperty("Accept","application/vnd.github+json");setRequestProperty("User-Agent","FinanzasPersonales-Android")
   }
   try {
    if(connection.responseCode==404) return@withContext null

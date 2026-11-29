@@ -9,6 +9,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.finanzaspersonales.data.update.GitHubUpdate
 import com.finanzaspersonales.data.update.GitHubUpdates
 import kotlinx.coroutines.launch
@@ -22,7 +24,7 @@ import kotlinx.coroutines.launch
  var message by remember {mutableStateOf("")}
  var downloadJob by remember {mutableStateOf<kotlinx.coroutines.Job?>(null)}
  val dismiss={downloadJob?.cancel();downloadJob=null;working=false;downloaded=null;update=null}
- LaunchedEffect(Unit) {runCatching {GitHubUpdates.check(context)}.onSuccess {update=it}}
+ LifecycleEventEffect(Lifecycle.Event.ON_START) {scope.launch {runCatching {GitHubUpdates.check(context)}.onSuccess {update=it}}}
  val available=update?.takeIf {canShow} ?: return
  AlertDialog(
   onDismissRequest=dismiss,

@@ -9,6 +9,8 @@ class UpdateVersionTest {
   assertTrue(GitHubUpdates.newer("v1.1","1.0"))
   assertTrue(GitHubUpdates.newer("v1.10","1.9"))
   assertTrue(GitHubUpdates.newer("v1.0.1","1.0"))
+  assertTrue(GitHubUpdates.newer("v1.3.2","1.3.1"))
+  assertFalse(GitHubUpdates.newer("v1.3.1","1.3.1"))
   assertFalse(GitHubUpdates.newer("v1.0","1.0"))
   assertFalse(GitHubUpdates.newer("v1.9","1.10"))
   assertFalse(GitHubUpdates.newer("bad-tag","1.0"))
