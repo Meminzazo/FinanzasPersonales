@@ -5,7 +5,6 @@ Todos los cambios relevantes de la aplicación se documentan en este archivo.
 ## [1.3.2] - 2026-11-29
 
 ### Cambiado
-
 - Versión de prueba publicada para comprobar la detección automática y la instalación de actualizaciones desde la versión 1.3.1.
 
 ## [1.3.1] - 2026-11-29
