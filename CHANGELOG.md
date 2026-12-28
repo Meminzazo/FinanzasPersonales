@@ -2,6 +2,17 @@
 
 Todos los cambios relevantes de la aplicación se documentan en este archivo.
 
+## [1.3.3] - 2026-12-27
+
+### Recordatorios de pagos
+
+- Recibe avisos de gastos fijos, préstamos y mensualidades MSI. Los ingresos quedan excluidos.
+- Elige los avisos de 3 y 1 días antes o personaliza la anticipación de 1 a 30 días, con opción de incluir el día del vencimiento.
+- Ajusta la hora aproximada y envía una notificación de prueba desde **Más → Notificaciones**.
+- Toca un aviso para abrir **Programados**. Los recordatorios se actualizan al editar, confirmar o eliminar un pago.
+
+En Android 13 o posterior, permite las notificaciones al iniciar la aplicación. Para comenzar a recibir avisos, activa **Recordatorios de pagos** en **Más → Notificaciones**.
+
 ## [1.3.2] - 2026-11-29
 
 ### Cambiado

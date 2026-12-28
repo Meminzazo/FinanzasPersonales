@@ -46,7 +46,7 @@ private fun date(s:String)=LocalDate.parse(s.trim())
 internal fun decimal(cents:Long)=java.math.BigDecimal.valueOf(cents,2).toPlainString()
 private fun frequency(f:Frequency)=when(f){Frequency.WEEKLY->"Semanal";Frequency.FIFTEEN_DAYS->"Cada 15 días";Frequency.MONTHLY->"Mensual"}
 
-@Composable fun FinanceScreen(vm:FinanceViewModel) {
+@Composable fun FinanceScreen(vm:FinanceViewModel,openPayments:Boolean=false,onOpened:()->Unit={}) {
  val dark=isSystemInDarkTheme()
  val scheme=if(dark) darkColorScheme(primary=Color(0xFF9DD5E8),onPrimary=Ink,primaryContainer=Color(0xFF284D5C),onPrimaryContainer=Color(0xFFD6EEF5),surfaceContainer=Color(0xFF182A34),secondaryContainer=Color(0xFF285367),onSecondaryContainer=Color(0xFFD7EDF5),surfaceContainerHigh=Color(0xFF203640),surfaceContainerHighest=Color(0xFF263F49),secondary=Color(0xFF80D6BA),background=Color(0xFF101D25),surface=Color(0xFF182A34)) else lightColorScheme(primary=Ink,onPrimary=Color.White,primaryContainer=Color(0xFFD6E9F1),onPrimaryContainer=Ink,surfaceContainer=Color(0xFFE9F0F5),secondaryContainer=Color(0xFFD6E9F1),onSecondaryContainer=Ink,surfaceContainerHigh=Color(0xFFE5EDF3),surfaceContainerHighest=Color(0xFFDCE7EE),secondary=Income,background=Color(0xFFF3F6FA),surface=Color.White)
  MaterialTheme(colorScheme=scheme,typography=Typography(bodyLarge=androidx.compose.ui.text.TextStyle(fontFamily=FontFamily.SansSerif,fontSize=16.sp))) {
@@ -76,6 +76,7 @@ private fun frequency(f:Frequency)=when(f){Frequency.WEEKLY->"Semanal";Frequency
   val payEntry:(Movement)->Unit={m->val actual=l.movements.first {it.id==m.id};creditAccount=l.accounts.first {it.id==actual.accountId};debtPayment=null;payingMovement=actual;dialog="chargePayment"}
   val deleteEntry:(Movement)->Unit={m->val p=l.plans.firstOrNull {m.occurrence=="MSI:${it.id}" || m.id==it.movementId};if(p!=null) deleteMsi=p else deleteMovement=m}
   val snackbar=remember { SnackbarHostState() };val context=LocalContext.current
+  LaunchedEffect(openPayments) { if(openPayments) {tab=2;onOpened()} }
   LaunchedEffect(vm) { vm.message.collect { snackbar.showSnackbar(it) } }
   var password by remember { mutableStateOf("") };var backupMode by remember { mutableStateOf("") };var restoreUri by remember { mutableStateOf<Uri?>(null) };var retention by remember(backup.retention) {mutableStateOf(backup.retention.toString())}
   val create=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> val p=password.toCharArray();password="";if(uri!=null) vm.export(uri,p) else p.fill('\u0000') }
@@ -209,6 +210,7 @@ private fun frequency(f:Frequency)=when(f){Frequency.WEEKLY->"Semanal";Frequency
        IconButton(onClick={vm.category(c.copy(archived=!c.archived))},enabled=!busy) {Icon(if(c.archived) Icons.Default.Unarchive else Icons.Default.Archive,if(c.archived) "Reactivar categoría" else "Archivar categoría")}
       }}
         }
+        if(moreSection=="Notificaciones") item { ReminderSection(vm) }
         if(moreSection=="Actualizaciones") item { GitHubUpdatesSection() }
         if(moreSection=="Respaldos") {
       item {Card {Column(Modifier.fillMaxWidth().padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -327,6 +329,7 @@ private fun frequency(f:Frequency)=when(f){Frequency.WEEKLY->"Semanal";Frequency
  val items=listOf(
   Triple("Resumen",Icons.Default.Assessment,"Tu mes de un vistazo"),Triple("Tarjetas",Icons.Default.CreditCard,"Compras, pagos y MSI"),
   Triple("Deudas",Icons.AutoMirrored.Filled.ReceiptLong,"Préstamos y otros adeudos"),Triple("Categorías",Icons.Default.Category,"Organiza ingresos y gastos"),
+  Triple("Notificaciones",Icons.Default.Notifications,"Recordatorios de pagos"),
   Triple("Respaldos",Icons.Default.Backup,"Protege y recupera tus datos"),Triple("Actualizaciones",Icons.Default.SystemUpdate,"Versión y nuevas funciones"))
  Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {items.forEach {(title,icon,subtitle)->
   Surface(onClick={onSelect(title)},shape=RoundedCornerShape(14.dp),color=if(selected==title) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
